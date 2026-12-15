@@ -1,0 +1,49 @@
+name: Verify
+
+# Check the published files the same way a user gets them:
+# pull each image without login, and clone the repository.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version tag, for example 1.0.9
+        required: true
+        default: '1.0.9'
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suffix: [-mac, -mac-x64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pull and check binary
+        env:
+          IMG: ghcr.io/${{ github.repository }}:${{ inputs.version }}${{ matrix.suffix }}
+          SUMS: ${{ inputs.version }}/SHA256SUMS
+        run: |
+          docker logout ghcr.io || true
+          docker pull "$IMG"
+          id=$(docker create "$IMG" x)
+          docker cp "$id":/ "$RUNNER_TEMP/out"
+          docker rm "$id"
+          cd "$RUNNER_TEMP/out" && ls -l
+          n=0
+          for f in lightpanda-*; do
+            grep "  $f\$" "$GITHUB_WORKSPACE/$SUMS" | sha256sum -c -
+            n=$((n+1))
+          done
+          test "$n" = 1
+
+  git:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone without login and check files
+        run: |
+          git clone "https://github.com/${{ github.repository }}.git" repo
+          cd "repo/${{ inputs.version }}" && sha256sum -c SHA256SUMS
